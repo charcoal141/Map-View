@@ -67,6 +67,7 @@
     const romText = document.getElementById('rom-text');
     const ramFill = document.getElementById('ram-fill');
     const ramText = document.getElementById('ram-text');
+    const ramRegions = document.getElementById('ram-regions');
 
     romFill.style.width = Math.min(summary.rom.percent, 100) + '%';
     romText.textContent = formatSize(summary.rom.used) + ' / ' + formatSize(summary.rom.total)
@@ -75,6 +76,38 @@
     ramFill.style.width = Math.min(summary.ram.percent, 100) + '%';
     ramText.textContent = formatSize(summary.ram.used) + ' / ' + formatSize(summary.ram.total)
       + ' (' + summary.ram.percent.toFixed(1) + '%)';
+
+    if (ramRegions) {
+      ramRegions.innerHTML = '';
+      const regions = summary.ramRegions || [];
+      if (regions.length > 1) {
+        regions.forEach(function(region) {
+          const item = document.createElement('div');
+          item.className = 'memory-region-item';
+
+          const label = document.createElement('span');
+          label.className = 'label';
+          label.textContent = region.name + ':';
+
+          const bar = document.createElement('div');
+          bar.className = 'progress-bar small';
+          const fill = document.createElement('div');
+          fill.className = 'progress-fill ram-fill';
+          fill.style.width = Math.min(region.percent, 100) + '%';
+          bar.appendChild(fill);
+
+          const text = document.createElement('span');
+          text.className = 'usage-text';
+          text.textContent = formatSize(region.used) + ' / ' + formatSize(region.total)
+            + ' (' + region.percent.toFixed(1) + '%)';
+
+          item.appendChild(label);
+          item.appendChild(bar);
+          item.appendChild(text);
+          ramRegions.appendChild(item);
+        });
+      }
+    }
   }
 
   function renderTreemap(treeData) {
