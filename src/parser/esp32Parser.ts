@@ -16,7 +16,7 @@ interface OutputSection {
 }
 
 const MEMORY_REGION_RE = /^(\S+)\s+(0x[\da-f]+)\s+(0x[\da-f]+)\s*(\S*)\s*$/i;
-const OUTPUT_SECTION_RE = /^(\.\S+)\s+(0x[\da-f]+)\s+(0x[\da-f]+)\s*$/;
+const OUTPUT_SECTION_RE = /^(\.\S+)\s+(0x[\da-f]+)\s+(0x[\da-f]+)(?:\s+load address\s+0x[\da-f]+)?\s*$/;
 const ENTRY_RE = /^\s+(\.\S+)\s+(0x[\da-f]+)\s+(0x[\da-f]+)\s+(.+)$/;
 const ENTRY_CONTINUED_RE = /^\s+(0x[\da-f]+)\s+(0x[\da-f]+)\s+(.+)$/;
 const SYMBOL_RE = /^\s+(0x[\da-f]+)\s+(\S+)$/;
