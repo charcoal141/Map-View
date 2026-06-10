@@ -1,7 +1,7 @@
 # Map View
 <div align="center">
   <a href="https://github.com/whiteSHADOW1234/TypingSVG">
-    <img src="https://typingsvg.vercel.app/api/svg?width=350&height=50&backgroundOpacity=0&border=false&lines=%5B%7B%22text%22%3A%22Use+and+Delete%22%2C%22fontSize%22%3A30%2C%22typingSpeed%22%3A0.1%2C%22deleteSpeed%22%3A0.05%7D%5D" alt="Typing SVG">
+    <img src="https://typingsvg.vercel.app/api/svg?width=550&height=50&backgroundOpacity=0&border=false&lines=%5B%7B%22text%22%3A%22Use+It+Delete+It.%22%2C%22fontSize%22%3A30%2C%22typingSpeed%22%3A0.1%2C%22deleteSpeed%22%3A0.05%7D%5D" alt="Typing SVG">
   </a>
 </div>
 <p align="center">
