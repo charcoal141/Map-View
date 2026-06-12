@@ -1,6 +1,7 @@
 export type SectionType = 'Code' | 'Data' | 'Zero' | 'PAD';
 export type SectionAttr = 'RO' | 'RW';
 export type CompilerVersion = 'AC5' | 'AC6';
+export type SizeCategory = 'code' | 'rodata' | 'rwdata' | 'zidata' | 'pad';
 
 export interface MemorySection {
   execAddr: number;
@@ -79,7 +80,18 @@ export interface TreeNode {
   attr?: SectionAttr;
   address?: number;
   objectFile?: string;
-  category?: 'code' | 'rodata' | 'rwdata' | 'zidata' | 'pad';
+  category?: SizeCategory;
+  kind?: 'group' | 'module' | 'object' | 'section';
+  library?: string;
+  stats?: {
+    code: number;
+    roData: number;
+    rwData: number;
+    ziData: number;
+    rom: number;
+    ram: number;
+    total: number;
+  };
 }
 
 export interface MemorySummary {

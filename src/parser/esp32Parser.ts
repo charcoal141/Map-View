@@ -209,28 +209,50 @@ export function parseEsp32MapFile(content: string): MapFileData {
   return buildMapFileData(outputSections, memoryRegions);
 }
 
-function classifySectionType(sectionName: string, parentSection: string): { type: SectionType; attr: SectionAttr } {
-  const combined = parentSection + ' ' + sectionName;
-  if (/\.bss|\.noinit|zidata/i.test(combined)) {
-    return { type: 'Zero', attr: 'RW' };
-  }
-  if (/\.data/i.test(combined) && !/\.rodata/i.test(combined)) {
-    return { type: 'Data', attr: 'RW' };
-  }
-  if (/\.rodata|drom/i.test(combined)) {
-    return { type: 'Data', attr: 'RO' };
-  }
-  if (/\.text|\.literal|iram|\.vectors/i.test(combined)) {
-    return { type: 'Code', attr: 'RO' };
-  }
+function classifySectionType(sectionName: string, parentSection: string): { type: SectionType; attr: SectionAttr } | null {
   if (sectionName === '*fill*') {
     return { type: 'PAD', attr: 'RO' };
   }
-  // Default: treat as code if in iram/flash.text sections
-  if (/iram|flash\.text/i.test(parentSection)) {
+
+  const name = (sectionName || parentSection).toLowerCase();
+  const parent = parentSection.toLowerCase();
+
+  if (isNonAllocSection(name) || isNonAllocSection(parent)) {
+    return null;
+  }
+
+  if (startsWithAny(name, ['.text', '.init', '.fini', '.plt']) || name === '.mips.stubs') {
     return { type: 'Code', attr: 'RO' };
   }
+
+  if (startsWithAny(name, ['.bss', '.sbss', '.dynbss', '.scommon', '.tbss', '.noinit'])) {
+    return { type: 'Zero', attr: 'RW' };
+  }
+
+  if (startsWithAny(name, [
+    '.data', '.sdata', '.dynamic', '.got', '.rld_map', '.ctors', '.dtors',
+    '.jcr', '.tm_clone_table', '.gcc_except_table',
+  ])) {
+    return { type: 'Data', attr: 'RW' };
+  }
+
+  // ESP-IDF sometimes places executable input sections under IRAM/flash output sections.
+  if (/iram|flash\.text/i.test(parentSection) && !name.startsWith('.rodata')) {
+    return { type: 'Code', attr: 'RO' };
+  }
+
   return { type: 'Data', attr: 'RO' };
+}
+
+function isNonAllocSection(name: string): boolean {
+  return startsWithAny(name, [
+    '.debug', '.comment', '.pdr', '.mdebug', '.note', '.gnu.attributes',
+    '.shstrtab', '.symtab', '.strtab',
+  ]);
+}
+
+function startsWithAny(value: string, prefixes: string[]): boolean {
+  return prefixes.some(prefix => value.startsWith(prefix));
 }
 
 function extractObjectName(objPath: string): string {
@@ -270,8 +292,7 @@ function buildMapFileData(outputSections: OutputSection[], memoryRegions: Memory
   // Filter out debug and non-runtime sections
   const runtimeSections = outputSections.filter(sec => {
     const name = sec.name.toLowerCase();
-    if (name.startsWith('.debug')) return false;
-    if (name.startsWith('.comment')) return false;
+    if (isNonAllocSection(name)) return false;
     if (name.startsWith('.xtensa')) return false;
     if (name.startsWith('.xt.')) return false;
     if (name === '.noload') return false;
@@ -304,7 +325,10 @@ function buildMapFileData(outputSections: OutputSection[], memoryRegions: Memory
     };
 
     for (const entry of sec.entries) {
-      const { type, attr } = classifySectionType(entry.sectionName, sec.name);
+      const classified = classifySectionType(entry.sectionName, sec.name);
+      if (!classified) continue;
+
+      const { type, attr } = classified;
       const funcName = entry.functionName || getFunctionFromSection(entry.sectionName);
       const objName = extractObjectName(entry.objectFile);
 

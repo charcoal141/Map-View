@@ -1,4 +1,4 @@
-import { MapFileData, MemorySection, MemoryRegion, ComponentSize, TreeNode, MemorySummary } from '../parser/types';
+import { MapFileData, MemorySection, MemoryRegion, ComponentSize, TreeNode, MemorySummary, SizeCategory } from '../parser/types';
 
 export function buildRegionTree(data: MapFileData): TreeNode {
   const root: TreeNode = { name: 'root', children: [] };
@@ -47,32 +47,52 @@ export function buildRegionTree(data: MapFileData): TreeNode {
 
 export function buildModuleTree(data: MapFileData): TreeNode {
   const root: TreeNode = { name: 'root', children: [] };
-  const allComponents = [...data.componentSizes, ...data.libraryMembers];
-  const categories = categorizeComponents(allComponents);
+  const libraryModules = new Map<string, ComponentSize[]>();
+  const objectModules: ComponentSize[] = [];
+  const hasLibraryMembers = data.libraryMembers.length > 0;
 
-  for (const [category, components] of Object.entries(categories)) {
-    const catNode: TreeNode = { name: category, children: [] };
-
-    for (const comp of components) {
-      const totalSize = comp.code + comp.roData + comp.rwData + comp.ziData;
-      if (totalSize === 0) continue;
-
-      const displayName = comp.objectName.replace(/\.o$/, '');
-      const moduleNode: TreeNode = {
-        name: comp.objectName,
-        children: [
-          ...(comp.code > 0 ? [{ name: displayName, size: comp.code, category: 'code' as const, objectFile: comp.objectName }] : []),
-          ...(comp.roData > 0 ? [{ name: displayName + ' [RO]', size: comp.roData, category: 'rodata' as const, objectFile: comp.objectName }] : []),
-          ...(comp.rwData > 0 ? [{ name: displayName + ' [RW]', size: comp.rwData, category: 'rwdata' as const, objectFile: comp.objectName }] : []),
-          ...(comp.ziData > 0 ? [{ name: displayName + ' [ZI]', size: comp.ziData, category: 'zidata' as const, objectFile: comp.objectName }] : []),
-        ],
-      };
-      catNode.children!.push(moduleNode);
+  for (const comp of data.libraryMembers) {
+    if (componentTotal(comp) === 0) continue;
+    const library = comp.library || extractLibraryName(comp.objectName);
+    if (!library) {
+      objectModules.push(comp);
+      continue;
     }
+    if (!libraryModules.has(library)) libraryModules.set(library, []);
+    libraryModules.get(library)!.push(comp);
+  }
 
-    if (catNode.children!.length > 0) {
-      root.children!.push(catNode);
+  for (const comp of data.componentSizes) {
+    if (componentTotal(comp) === 0) continue;
+    if (comp.library) {
+      if (hasLibraryMembers) continue;
+      if (!libraryModules.has(comp.library)) libraryModules.set(comp.library, []);
+      libraryModules.get(comp.library)!.push(comp);
+    } else {
+      objectModules.push(comp);
     }
+  }
+
+  for (const comp of data.librarySizes) {
+    if (componentTotal(comp) === 0) continue;
+    const library = comp.library || comp.objectName;
+    if (libraryModules.has(library)) continue;
+    libraryModules.set(library, [comp]);
+  }
+
+  const libraryNodes = [...libraryModules.entries()]
+    .map(([library, components]) => buildLibraryModuleNode(library, components))
+    .sort(compareNodeSizeDesc);
+
+  const objectNodes = objectModules
+    .map(buildStandaloneModuleNode)
+    .sort(compareNodeSizeDesc);
+
+  if (libraryNodes.length > 0) {
+    root.children!.push(buildGroupNode('Libraries', libraryNodes));
+  }
+  if (objectNodes.length > 0) {
+    root.children!.push(buildGroupNode('Objects', objectNodes));
   }
 
   return root;
@@ -129,7 +149,7 @@ export function buildMemorySummary(data: MapFileData, overrides?: { romSize?: nu
   };
 }
 
-function classifySection(s: MemorySection): 'code' | 'rodata' | 'rwdata' | 'zidata' | 'pad' {
+function classifySection(s: MemorySection): SizeCategory {
   if (s.type === 'PAD') return 'pad';
   if (s.type === 'Code') return 'code';
   if (s.type === 'Zero') return 'zidata';
@@ -137,40 +157,136 @@ function classifySection(s: MemorySection): 'code' | 'rodata' | 'rwdata' | 'zida
   return 'rwdata';
 }
 
-function categorizeComponents(components: ComponentSize[]): Record<string, ComponentSize[]> {
-  const result: Record<string, ComponentSize[]> = {};
+type SizeStats = NonNullable<TreeNode['stats']>;
 
-  for (const comp of components) {
-    let category: string;
-    if (comp.library) {
-      if (/^lib(gcc|c|m|stdc\+\+|gloss|nosys)\.a$/.test(comp.library)) {
-        category = 'Compiler Library';
-      } else if (/^lib(esp_|driver|hal|soc|freertos|xtensa|riscv)/.test(comp.library)) {
-        category = 'ESP-IDF System';
-      } else if (/^lib(lwip|mbedtls|mqtt|nghttp|cjson|protobuf)/.test(comp.library)) {
-        category = 'Third Party';
-      } else if (/^lib(lvgl|lv_|lfs)/.test(comp.library)) {
-        category = 'Third Party';
-      } else if (/^lib/.test(comp.library) && comp.objectName.includes('.a(')) {
-        category = 'System Library';
-      } else {
-        category = 'Compiler Library';
-      }
-    } else if (/^(at32f|stm32|gd32)\d+/i.test(comp.objectName)) {
-      category = 'Chip Library';
-    } else if (/usb|hid|winusb|usbd_/i.test(comp.objectName)) {
-      category = 'USB/Middleware';
-    } else if (/^lv_|^lfs|lvgl/i.test(comp.objectName)) {
-      category = 'Third Party';
-    } else {
-      category = 'User Code';
-    }
+function buildLibraryModuleNode(library: string, components: ComponentSize[]): TreeNode {
+  const children = components
+    .map(comp => buildObjectNode(comp))
+    .filter((node): node is TreeNode => !!node)
+    .sort(compareNodeSizeDesc);
 
-    if (!result[category]) result[category] = [];
-    result[category].push(comp);
-  }
+  return {
+    name: library,
+    kind: 'module',
+    library,
+    stats: sumNodeStats(children),
+    children,
+  };
+}
 
-  return result;
+function buildStandaloneModuleNode(comp: ComponentSize): TreeNode {
+  const stats = statsFromComponent(comp);
+  return {
+    name: displayObjectName(comp),
+    kind: 'module',
+    objectFile: comp.objectName,
+    stats,
+    children: buildSizeLeaves(comp, displayObjectName(comp)),
+  };
+}
+
+function buildObjectNode(comp: ComponentSize): TreeNode | undefined {
+  if (componentTotal(comp) === 0) return undefined;
+  const displayName = comp.member || extractArchiveMember(comp.objectName) || displayObjectName(comp);
+  const stats = statsFromComponent(comp);
+  return {
+    name: displayName,
+    kind: 'object',
+    objectFile: comp.objectName,
+    library: comp.library,
+    stats,
+    children: buildSizeLeaves(comp, displayName),
+  };
+}
+
+function buildSizeLeaves(comp: ComponentSize, ownerName: string): TreeNode[] {
+  const leaves: TreeNode[] = [];
+  addSizeLeaf(leaves, 'Code', comp.code, 'code', comp.objectName);
+  addSizeLeaf(leaves, 'RO Data', comp.roData, 'rodata', comp.objectName);
+  addSizeLeaf(leaves, 'RW Data', comp.rwData, 'rwdata', comp.objectName);
+  addSizeLeaf(leaves, 'ZI Data', comp.ziData, 'zidata', comp.objectName);
+  return leaves.map(leaf => ({ ...leaf, name: `${ownerName} ${leaf.name}` }));
+}
+
+function addSizeLeaf(nodes: TreeNode[], name: string, size: number, category: SizeCategory, objectFile: string) {
+  if (size <= 0) return;
+  nodes.push({
+    name,
+    size,
+    category,
+    objectFile,
+    kind: 'section',
+  });
+}
+
+function buildGroupNode(name: string, children: TreeNode[]): TreeNode {
+  return {
+    name,
+    kind: 'group',
+    stats: sumNodeStats(children),
+    children,
+  };
+}
+
+function sumNodeStats(nodes: TreeNode[]): SizeStats {
+  return nodes.reduce((stats, node) => addStats(stats, node.stats), emptyStats());
+}
+
+function statsFromComponent(comp: ComponentSize): SizeStats {
+  const stats = emptyStats();
+  stats.code = comp.code;
+  stats.roData = comp.roData;
+  stats.rwData = comp.rwData;
+  stats.ziData = comp.ziData;
+  finalizeStats(stats);
+  return stats;
+}
+
+function addStats(target: SizeStats, source?: SizeStats): SizeStats {
+  if (!source) return target;
+  target.code += source.code;
+  target.roData += source.roData;
+  target.rwData += source.rwData;
+  target.ziData += source.ziData;
+  finalizeStats(target);
+  return target;
+}
+
+function emptyStats(): SizeStats {
+  return { code: 0, roData: 0, rwData: 0, ziData: 0, rom: 0, ram: 0, total: 0 };
+}
+
+function finalizeStats(stats: SizeStats) {
+  stats.rom = stats.code + stats.roData + stats.rwData;
+  stats.ram = stats.rwData + stats.ziData;
+  stats.total = stats.code + stats.roData + stats.rwData + stats.ziData;
+}
+
+function componentTotal(comp: ComponentSize): number {
+  return comp.code + comp.roData + comp.rwData + comp.ziData;
+}
+
+function compareNodeSizeDesc(a: TreeNode, b: TreeNode): number {
+  return (b.stats?.total || nodeSize(b)) - (a.stats?.total || nodeSize(a));
+}
+
+function nodeSize(node: TreeNode): number {
+  if (node.size !== undefined) return node.size;
+  return node.children?.reduce((sum, child) => sum + nodeSize(child), 0) || 0;
+}
+
+function displayObjectName(comp: ComponentSize): string {
+  return comp.objectName.replace(/\.(o|obj)$/, '');
+}
+
+function extractLibraryName(objectName: string): string | undefined {
+  const match = objectName.match(/^(.+?\.a)\(.+\)$/);
+  return match ? match[1] : undefined;
+}
+
+function extractArchiveMember(objectName: string): string | undefined {
+  const match = objectName.match(/^.+?\.a\((.+)\)$/);
+  return match ? match[1] : undefined;
 }
 
 function groupBy<T>(arr: T[], keyFn: (item: T) => string): Record<string, T[]> {

@@ -270,6 +270,9 @@
       var fontSize = Math.max(9, Math.min(m.w / name.length * 1.8, m.h * 0.3, 22));
       el.style.fontSize = fontSize + 'px';
       el.textContent = name;
+      el.dataset.name = name;
+      el.dataset.obj = m.data && m.data.objectFile ? m.data.objectFile : '';
+      el.dataset.lib = m.data && m.data.library ? m.data.library : '';
 
       // Tooltip on hover
       el.addEventListener('mouseenter', function(e) { showModuleTooltip(e, m); });
@@ -303,6 +306,17 @@
       container.appendChild(titleLabel);
     }
 
+    for (const g of groups) {
+      if (g.depth !== 1 || g.w < 70 || g.h < 24) continue;
+      const label = document.createElement('div');
+      label.className = 'treemap-group-label';
+      label.style.left = g.x + 'px';
+      label.style.top = g.y + 'px';
+      label.style.maxWidth = g.w + 'px';
+      label.textContent = g.name + ' (' + formatSize(g.value) + ')';
+      container.appendChild(label);
+    }
+
     // Render leaf nodes as module-style blocks with centered name
     for (const leaf of leaves) {
       if (leaf.w < 2 || leaf.h < 2) continue;
@@ -319,6 +333,9 @@
       var fontSize = Math.max(9, Math.min(leaf.w / name.length * 1.8, leaf.h * 0.3, 22));
       el.style.fontSize = fontSize + 'px';
       el.textContent = name;
+      el.dataset.name = name;
+      el.dataset.obj = leaf.data && leaf.data.objectFile ? leaf.data.objectFile : '';
+      el.dataset.lib = leaf.data && leaf.data.library ? leaf.data.library : '';
 
       el.addEventListener('mouseenter', function(e) { showTooltip(e, leaf); });
       el.addEventListener('mousemove', moveTooltip);
@@ -351,17 +368,8 @@
   }
 
   function getModuleColor(moduleNode) {
-    // Find dominant category among children
-    if (!moduleNode.children || moduleNode.children.length === 0) {
-      var cat = moduleNode.data ? moduleNode.data.category : null;
-      return COLOR_MAP[cat] || '#4A90D9';
-    }
     var catSizes = {};
-    for (var i = 0; i < moduleNode.children.length; i++) {
-      var c = moduleNode.children[i];
-      var cat = c.data ? c.data.category : 'code';
-      catSizes[cat] = (catSizes[cat] || 0) + (c.value || 0);
-    }
+    collectCategorySizes(moduleNode, catSizes);
     var maxCat = 'code';
     var maxVal = 0;
     for (var k in catSizes) {
@@ -370,12 +378,29 @@
     return COLOR_MAP[maxCat] || '#4A90D9';
   }
 
+  function collectCategorySizes(node, catSizes) {
+    var data = node.data || {};
+    if (data.category) {
+      catSizes[data.category] = (catSizes[data.category] || 0) + (node.value || data.size || 0);
+      return;
+    }
+    if (!node.children || node.children.length === 0) return;
+    for (var i = 0; i < node.children.length; i++) {
+      collectCategorySizes(node.children[i], catSizes);
+    }
+  }
+
   function showModuleTooltip(event, node) {
     const tooltip = document.getElementById('tooltip');
-    var name = node.name || (node.data ? node.data.name : '');
+    var data = node.data || {};
+    var name = node.name || data.name || '';
     var html = '<strong>' + name + '</strong><br>';
-    html += 'Size: ' + formatSize(node.value) + '<br>';
-    html += '<em>Click to view details</em>';
+    if (data.library) html += 'Library: ' + data.library + '<br>';
+    if (data.objectFile) html += 'Object: ' + data.objectFile + '<br>';
+    html += formatStats(data.stats, node.value);
+    if (data.children && data.children.length > 0) {
+      html += '<em>Click to view details</em>';
+    }
     tooltip.innerHTML = html;
     tooltip.style.display = 'block';
     moveTooltip(event);
@@ -404,11 +429,14 @@
     showDrillTitle(drillTitle);
 
     if (currentViewMode === 'module') {
-      // Module View: find functions from regionTree by module name
-      var moduleName = node.data ? node.data.name : node.name;
-      var drillTree = buildDrillTreeFromRegion(moduleName);
-      currentTree = drillTree;
-      renderTreemap(drillTree);
+      var subTree = node.data || node;
+      if (subTree.children && subTree.children.length > 0) {
+        currentTree = subTree;
+        renderTreemap(subTree);
+      } else {
+        currentTree = { name: drillTitle, children: [subTree] };
+        renderTreemap(currentTree);
+      }
     } else {
       // Region View: use the clicked node as new root
       var subTree = node.data || node;
@@ -436,43 +464,13 @@
     // no-op, title is now rendered inside treemap container
   }
 
-  function buildDrillTreeFromRegion(moduleName) {
-    var sections = [];
-    collectSectionsForModule(data.regionTree, moduleName, sections);
-    return { name: moduleName, children: sections };
-  }
-
-  function collectSectionsForModule(node, moduleName, result) {
-    if (!node.children || node.children.length === 0) {
-      if (matchesModuleName(node.objectFile, moduleName) || matchesModuleName(node.name, moduleName)) {
-        result.push(node);
-      }
-      return;
-    }
-    // If this node IS the target module, take all its children
-    if (matchesModuleName(node.name, moduleName) && node.children) {
-      for (var i = 0; i < node.children.length; i++) {
-        result.push(node.children[i]);
-      }
-      return;
-    }
-    for (var i = 0; i < node.children.length; i++) {
-      collectSectionsForModule(node.children[i], moduleName, result);
-    }
-  }
-
-  function matchesModuleName(candidate, moduleName) {
-    if (!candidate || !moduleName) return false;
-    if (candidate === moduleName) return true;
-    return candidate.endsWith('(' + moduleName + ')') || candidate.endsWith('] ' + moduleName);
-  }
-
   function showTooltip(event, node) {
     const tooltip = document.getElementById('tooltip');
     const d = node.data || {};
     let html = '<strong>' + (d.name || node.name) + '</strong><br>';
+    if (d.library) html += 'Library: ' + d.library + '<br>';
     if (d.objectFile) html += 'Object: ' + d.objectFile + '<br>';
-    html += 'Size: ' + formatSize(node.value) + '<br>';
+    html += formatStats(d.stats, node.value);
     if (d.category) html += 'Type: ' + d.category + '<br>';
     if (d.address != null) html += 'Address: 0x' + d.address.toString(16).padStart(8, '0');
     tooltip.innerHTML = html;
@@ -509,6 +507,18 @@
     if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
     if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
     return bytes + ' B';
+  }
+
+  function formatStats(stats, fallbackSize) {
+    if (!stats) return 'Size: ' + formatSize(fallbackSize || 0) + '<br>';
+    var html = 'Size: ' + formatSize(stats.total) + '<br>';
+    html += 'Code: ' + formatSize(stats.code) + '<br>';
+    html += 'RO Data: ' + formatSize(stats.roData) + '<br>';
+    html += 'RW Data: ' + formatSize(stats.rwData) + '<br>';
+    html += 'ZI Data: ' + formatSize(stats.ziData) + '<br>';
+    html += 'ROM: ' + formatSize(stats.rom) + '<br>';
+    html += 'RAM: ' + formatSize(stats.ram) + '<br>';
+    return html;
   }
 
   function updateLegendTooltips() {
