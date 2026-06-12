@@ -82,7 +82,15 @@ export interface TreeNode {
   category?: 'code' | 'rodata' | 'rwdata' | 'zidata' | 'pad';
 }
 
+export interface MemoryUsage {
+  name?: string;
+  used: number;
+  total: number;
+  percent: number;
+}
+
 export interface MemorySummary {
-  rom: { used: number; total: number; percent: number };
-  ram: { used: number; total: number; percent: number };
+  rom: MemoryUsage;
+  ram: MemoryUsage;
+  ramRegions?: MemoryUsage[];
 }

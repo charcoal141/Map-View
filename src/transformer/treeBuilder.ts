@@ -1,4 +1,4 @@
-import { MapFileData, MemorySection, MemoryRegion, ComponentSize, TreeNode, MemorySummary } from '../parser/types';
+import { MapFileData, MemorySection, MemoryRegion, ComponentSize, TreeNode, MemorySummary, MemoryUsage, ExecutionRegion } from '../parser/types';
 
 export function buildRegionTree(data: MapFileData): TreeNode {
   const root: TreeNode = { name: 'root', children: [] };
@@ -111,21 +111,45 @@ export function buildMemorySummary(data: MapFileData, overrides?: { romSize?: nu
   }
 
   // Keil: use execution regions
-  const romRegion = data.loadRegions[0]?.executionRegions.find(r =>
+  const execRegions = data.loadRegions.flatMap(r => r.executionRegions);
+  const romRegion = execRegions.find(r =>
     r.name.includes('IROM') || r.execBase >= 0x08000000 && r.execBase < 0x20000000
   );
-  const ramRegion = data.loadRegions[0]?.executionRegions.find(r =>
-    r.name.includes('IRAM') || r.execBase >= 0x20000000
-  );
+  const ramRegions = execRegions
+    .filter(isRamExecutionRegion)
+    .map(buildRegionUsage);
+  const ramUsedFromRegions = ramRegions.reduce((sum, r) => sum + r.used, 0);
+  const ramTotalFromRegions = ramRegions.reduce((sum, r) => sum + r.total, 0);
 
   const romTotal = (overrides?.romSize && overrides.romSize > 0) ? overrides.romSize * 1024 : romRegion?.maxSize || 0;
-  const ramTotal = (overrides?.ramSize && overrides.ramSize > 0) ? overrides.ramSize * 1024 : ramRegion?.maxSize || 0;
+  const ramTotal = (overrides?.ramSize && overrides.ramSize > 0) ? overrides.ramSize * 1024 : ramTotalFromRegions;
   const romUsed = data.grandTotals.totalROM;
-  const ramUsed = data.grandTotals.totalRW;
+  const ramUsed = ramUsedFromRegions > 0 ? ramUsedFromRegions : data.grandTotals.totalRW;
 
   return {
     rom: { used: romUsed, total: romTotal, percent: romTotal > 0 ? (romUsed / romTotal) * 100 : 0 },
     ram: { used: ramUsed, total: ramTotal, percent: ramTotal > 0 ? (ramUsed / ramTotal) * 100 : 0 },
+    ramRegions,
+  };
+}
+
+function isRamExecutionRegion(region: ExecutionRegion): boolean {
+  if (region.name.includes('IROM')) return false;
+  if (/IRAM|SRAM|RAM/i.test(region.name)) return true;
+  if (region.sections.some(s => s.attr === 'RW' || s.type === 'Zero')) return true;
+  return region.execBase >= 0x10000000 && region.execBase < 0x40000000;
+}
+
+function buildRegionUsage(region: ExecutionRegion): MemoryUsage {
+  const used = region.sections
+    .filter(s => s.size > 0 && (s.attr === 'RW' || s.type === 'Zero' || s.type === 'PAD'))
+    .reduce((sum, s) => sum + s.size, 0);
+  const total = region.maxSize || region.size || used;
+  return {
+    name: region.name,
+    used,
+    total,
+    percent: total > 0 ? (used / total) * 100 : 0,
   };
 }
 

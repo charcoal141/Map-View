@@ -28,12 +28,27 @@ html, body {
   flex-wrap: wrap;
 }
 
-.memory-bars { display: flex; gap: 16px; flex: 1; }
+.memory-bars { display: flex; gap: 16px; flex: 1; flex-wrap: wrap; }
 
 .memory-bar {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.memory-region-list {
+  display: flex;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.memory-region-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #999);
 }
 
 .memory-bar .label {
@@ -47,6 +62,11 @@ html, body {
   background: rgba(128, 128, 128, 0.3);
   border-radius: 4px;
   overflow: hidden;
+}
+
+.progress-bar.small {
+  width: 72px;
+  height: 6px;
 }
 
 .progress-fill {

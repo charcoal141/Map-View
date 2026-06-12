@@ -127,6 +127,7 @@ export class WebviewProvider {
         <div class="progress-bar"><div class="progress-fill ram-fill" id="ram-fill"></div></div>
         <span class="usage-text" id="ram-text"></span>
       </div>
+      <div id="ram-regions" class="memory-region-list"></div>
       <button id="btn-config" title="Configure ROM/RAM size">&#9881;</button>
       <div class="legend">
         <span class="legend-item" title="Code sections, function instructions"><span class="legend-color" style="background:#4A90D9;"></span>code<span class="legend-tooltip" id="legend-code"></span></span>
